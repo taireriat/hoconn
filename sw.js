@@ -40,28 +40,31 @@ self.addEventListener('message', (event) => {
 })
 
 self.addEventListener('push', (event) => {
-  const { title, room } = event.data.json()
+  const { title, room, kind } = event.data.json()
+  const admin = kind === 'applicant' || kind === 'ready' // for admins, about users (D97)
   event.waitUntil((async () => {
     const visible = (await pages()).filter((c) => c.visibilityState === 'visible')
     const onScreen = room !== null && (await Promise.all(visible.map((c) => viewing(c, room)))).includes(true)
     if (onScreen && !mustShow) return
-    // one notification per conversation; a newer one replaces it and alerts again
-    const tag = room ?? 'test'
+    // one notification per conversation, or per kind for admins; a newer one replaces it and alerts again
+    const tag = room ?? (admin ? kind : 'test')
     await self.registration.showNotification(title, {
-      tag, renotify: !onScreen, silent: onScreen, data: { room, at: Date.now() }, icon: 'icons/icon-192.png',
+      tag, renotify: !onScreen, silent: onScreen, data: { room, admin, at: Date.now() }, icon: 'icons/icon-192.png',
     })
-    if (room !== null && visible.length === 0) await badge((n) => n + 1)
+    // the page counts a request on the review tab too, a finished profile not
+    if ((room !== null || kind === 'applicant') && visible.length === 0) await badge((n) => n + 1)
     if (onScreen) for (const n of await self.registration.getNotifications({ tag })) n.close()
   })())
 })
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const { room } = event.notification.data
+  const { room, admin } = event.notification.data
   event.waitUntil((async () => {
     const [page] = await pages()
-    if (!page) return self.clients.openWindow(room ? `./#/room/${room}` : './')
+    if (!page) return self.clients.openWindow(room ? `./#/room/${room}` : admin ? './#/admin' : './')
     if (room) page.postMessage({ type: 'open', room })
+    else if (admin) page.postMessage({ type: 'admin' })
     await page.focus()
   })())
 })
